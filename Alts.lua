@@ -218,27 +218,82 @@ Alts.matchFuncs = {}
 
 local function split(str)
     local t = {}
-    for word in str:gmatch("%S+") do
+--    for word in str:gmatch("%S+") do
+    for word in str:gmatch("[^ ]+") do
        table.insert(t, word)
     end
     return t
 end
 
-function Alts:HookChatFrames()
-    for i = 1, _G.NUM_CHAT_WINDOWS do
-        local chatFrame = _G["ChatFrame" .. i]
-        if chatFrame ~= _G.COMBATLOG then
-            self:RawHook(chatFrame, "AddMessage", true)
+local function join(names)
+    local output = ""
+    local first = true
+    for _, name in ipairs(names) do
+        if name and #name > 0 then
+            if first then
+                output = name
+                first = false
+            else
+                output = output .. " " .. name
+            end
         end
+    end
+    return output
+end
+
+local chatChannels = {
+    "CHAT_MSG_CHANNEL",
+    "CHAT_MSG_SAY",
+    "CHAT_MSG_YELL",
+    "CHAT_MSG_WHISPER",
+    "CHAT_MSG_WHISPER_INFORM",
+    "CHAT_MSG_GUILD",
+    "CHAT_MSG_OFFICER",
+    "CHAT_MSG_PARTY",
+    "CHAT_MSG_PARTY_LEADER",
+    "CHAT_MSG_RAID",
+    "CHAT_MSG_RAID_LEADER",
+    "CHAT_MSG_INSTANCE_CHAT",
+    "CHAT_MSG_INSTANCE_CHAT_LEADER",
+    "CHAT_MSG_BATTLEGROUND",
+    "CHAT_MSG_BATTLEGROUND_LEADER",
+    "CHAT_MSG_DND",
+    "CHAT_MSG_EMOTE",
+}
+local MainChatColor = ""
+
+local function AddMainNameForChat(message, name)
+    if not (name and #name > 0) then return end
+    local lowerName = name:lower()
+    if name ~= playerName and lowerName ~= playerFullNameLower then
+        local main = AltsDB:GetMainForAlt(name)
+        if main and #main > 0 then
+            local messageFmt = "(%s%s|r) %s"
+            return messageFmt:format(MainChatColor,
+                AltsDB:FormatUnitName(main, true), message)
+        end
+    end
+
+    return message
+end
+
+local function chatFilter(frame, event, msg, author, ...)
+    if addon.canaccessvalue(msg) and msg and _G.type(msg) == "string" and
+        addon.canaccessvalue(author) and author and _G.type(author) == "string" then
+        msg = AddMainNameForChat(msg, author)
+    end
+    return false, msg, author, ...
+end
+
+function Alts:HookChatFrames()
+    for _, channelName in ipairs(chatChannels) do
+        ChatFrame_AddMessageEventFilter(channelName, chatFilter)
     end
 end
 
 function Alts:UnhookChatFrames()
-    for i = 1, _G.NUM_CHAT_WINDOWS do
-        local chatFrame = _G["ChatFrame" .. i]
-        if chatFrame ~= _G.COMBATLOG then
-            self:Unhook(chatFrame, "AddMessage")
-        end
+    for _, channelName in ipairs(chatChannels) do
+        ChatFrame_RemoveMessageEventFilter(channelName, chatFilter)
     end
 end
 
@@ -248,36 +303,12 @@ local function GetChatColorCode(c)
     return ChatColorCodeFmt:format(c.a * 255, c.r * 255, c.g * 255, c.b * 255)
 end
 
-local MainChatColor = ""
 function Alts:SetMainChatColorCode()
     if self.db.profile.useMainNameColor then
         MainChatColor = GetChatColorCode(self.db.profile.mainNameColor)
     else
         MainChatColor = ""
     end
-end
-
-local function AddMainNameForChat(message, name)
-    if not (name and #name > 0) then return end
-    local lowerName = name:lower()
-    if name ~= playerName and lowerName ~= playerFullNameLower then
-        local main = AltsDB:GetMainForAlt(name)
-        if main and #main > 0 then
-            local messageFmt = "%s (%s%s|r)"
-            return messageFmt:format(message, MainChatColor,
-                AltsDB:FormatUnitName(main, true))
-        end
-    end
-
-    return message
-end
-
-function Alts:AddMessage(frame, text, ...)
-    -- If we are monitoring chat and the message is text then try to rewrite it.
-    if monitor and addon.canaccessvalue(text) and text and _G.type(text) == "string" then
-        text = text:gsub("(|Hplayer:([^:%]]+).-|h.-|h)", AddMainNameForChat)
-    end
-    return self.hooks[frame].AddMessage(frame, text, ...)
 end
 
 function Alts:CheckAndUpdateFriends()
@@ -671,6 +702,7 @@ function Alts:OnInitialize()
     self:RegisterChatCommand("guildlog", "GuildLogHandler")
     self:RegisterChatCommand("guildexport", "GuildExportHandler")
     self:RegisterChatCommand("getbnet", "GetBnetHandler")
+    self:RegisterChatCommand("altstest", "TestHandler")
 
     -- Create the LDB launcher
     altsLDB = LDB:NewDataObject("Alts", {
@@ -709,6 +741,16 @@ function Alts:OnInitialize()
             obj:OnInitialize()
         end
     end
+end
+
+function Alts:TestHandler(input)
+    local testString = "Thrall 여전히 귓속말을 해도 메세지가 창에 표시되지 않는 버그가 있어요 Jaina 伊利丹"
+    local names = split(testString)
+    for _, name in ipairs(names) do
+        local output = AltsDB:TitleCase(name)
+        self:Print(output)
+    end
+--    self:Print(join(names))
 end
 
 function Alts:SetMainHandler(input)
